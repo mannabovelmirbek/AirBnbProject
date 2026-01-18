@@ -54,42 +54,67 @@ public class OwnerSerImpl implements OwnerSer {
         ownerRep.save(owner);
     }
 
-    public void assignOnwerToAgency(Long ownerId, Long agencyId) {
+    public void assignOwnerToAgency(Long ownerId, Long agencyId) {
         EntityManager em = HibernateConfig.getEntityManager();
-        em.getTransaction().begin();
-        Owner owner = em.find(Owner.class, ownerId);
-        Agency agency = em.find(Agency.class, agencyId);
+        try {
+            em.getTransaction().begin();
+            Owner owner = em.find(Owner.class, ownerId);
+            Agency agency = em.find(Agency.class, agencyId);
 
-        owner.getAgencies().add(agency);
-        agency.getOwners().add(owner);
+            if (owner == null || agency == null) {
+                throw new RuntimeException("Owner or Agency not found");
+            }
 
-        em.getTransaction().commit();
-        em.close();
+            owner.getAgencies().add(agency);
+            agency.getOwners().add(owner);
+
+            em.getTransaction().commit();
+        } catch (Exception e) {
+            if (em.getTransaction().isActive()) {
+                em.getTransaction().rollback();
+            }
+            throw new RuntimeException("Error assigning owner to agency: " + e.getMessage(), e);
+        } finally {
+            em.close();
+        }
     }
 
     public void deleteOwner(Long ownerId) {
         EntityManager em = HibernateConfig.getEntityManager();
-        em.getTransaction().begin();
-        Owner owner = em.find(Owner.class, ownerId);
+        try {
+            em.getTransaction().begin();
+            Owner owner = em.find(Owner.class, ownerId);
 
-        for (House house : owner.getHouses()) {
-            List<RentInfo> rents = house.getRentInfos();
-
-            if (rents != null && !rents.isEmpty()) {
-                for (RentInfo rent : rents) {
-                    if (rent.getCheckOut().isAfter(LocalDate.now())) {
-                        throw new RuntimeException("Owner has active rent");
-                    }
-                    em.remove(rent);
-                }
+            if (owner == null) {
+                throw new RuntimeException("Owner not found");
             }
-            em.remove(house);
+
+            for (House house : owner.getHouses()) {
+                List<RentInfo> rents = house.getRentInfos();
+
+                if (rents != null && !rents.isEmpty()) {
+                    for (RentInfo rent : rents) {
+                        if (rent.getCheckOut().isAfter(LocalDate.now())) {
+                            throw new RuntimeException("Owner has active rent");
+                        }
+                        em.remove(rent);
+                    }
+                }
+                em.remove(house);
+            }
+            em.remove(owner);
+            em.getTransaction().commit();
+        } catch (Exception e) {
+            if (em.getTransaction().isActive()) {
+                em.getTransaction().rollback();
+            }
+            throw new RuntimeException("Error deleting owner: " + e.getMessage(), e);
+        } finally {
+            em.close();
         }
-        em.remove(owner);
-        em.getTransaction().commit();
-        em.close();
     }
 
+    // ИСПРАВЛЕНО: добавлен пробел между фамилией и возрастом
     public void printOwnerNamesAndAges() {
         List<Owner> owners = ownerRep.findAll();
 
@@ -99,7 +124,7 @@ public class OwnerSerImpl implements OwnerSer {
                     LocalDate.now()
             ).getYears();
             System.out.println(
-                    o.getFirstName() + " " + o.getLastName() + age
+                    o.getFirstName() + " " + o.getLastName() + " " + age // ИСПРАВЛЕНО
             );
         }
     }
